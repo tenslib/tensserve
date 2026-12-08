@@ -1,0 +1,42 @@
+[package]
+name = "tensserve"
+version = "0.1.0-dev"
+edition = "2024"
+rust-version = "1.99"
+description = "An OpenAI-compatible model server as a library: a small HTTP server over a tenslib session."
+license = "MIT OR Apache-2.0"
+authors = ["Nick Reynolds (goldnode)"]
+repository = "https://github.com/goldnode/tensserve"
+keywords = ["llm", "openai", "server", "inference", "gguf"]
+categories = ["web-programming::http-server", "science"]
+readme = "README.md"
+
+[features]
+default = []
+# NVIDIA GPU support, as tenslib's feature of the same name: no CUDA toolkit to build, no GPU needed to run.
+cuda = ["tenslib/cuda"]
+
+[dependencies]
+# The API's types and its event stream (no client: a server needs none).
+tensapi = { version = "0.7.2", default-features = false }
+# The model the engine serves: sessions, chat templates, a reply's form and parts, grammars, embeddings, pictures.
+tenslib = { version = "0.1.0-dev" }
+# Request and response bodies are JSON.
+serde = { version = "1", features = ["derive"] }
+# preserve_order: an object keeps its keys in the order they were written. A JSON schema's properties are turned
+# into a grammar in that order, and a request is passed on as it was written.
+serde_json = { version = "1", features = ["preserve_order"] }
+# What the server does is reported through the log facade, as tenslib's is: the program chooses what to show.
+log = "0.4"
+
+[dev-dependencies]
+# The tests talk to the server as a client would.
+tensapi = { version = "0.7.2" }
+
+[lints.rust]
+missing_docs = "deny"
+unsafe_code = "forbid"
+
+[lints.clippy]
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
