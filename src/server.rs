@@ -54,6 +54,7 @@ use crate::http::{Connection, Listener, Refused, Request};
 
 /// A server's settings.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Options {
     /// The key every request (but `/health`) must carry, as `Authorization: Bearer <key>` (the word `Bearer` in
     /// any case); `None` asks for none. An empty key is never matched: every request but `/health` is refused.
@@ -75,6 +76,50 @@ pub struct Options {
     pub max_connections: usize,
 }
 
+impl Options {
+    /// With [`Options::api_key`] set to `key`.
+    #[must_use]
+    pub fn with_api_key(mut self, key: impl Into<String>) -> Self {
+        self.api_key = Some(key.into());
+        self
+    }
+
+    /// With [`Options::idle_exit`] set to `after`.
+    #[must_use]
+    pub fn with_idle_exit(mut self, after: Duration) -> Self {
+        self.idle_exit = Some(after);
+        self
+    }
+
+    /// With [`Options::max_body`] set to `bytes`.
+    #[must_use]
+    pub fn with_max_body(mut self, bytes: usize) -> Self {
+        self.max_body = bytes;
+        self
+    }
+
+    /// With [`Options::allow_stop`] set to `allow`.
+    #[must_use]
+    pub fn with_allow_stop(mut self, allow: bool) -> Self {
+        self.allow_stop = allow;
+        self
+    }
+
+    /// With [`Options::server`] set to `name`.
+    #[must_use]
+    pub fn with_server(mut self, name: impl Into<String>) -> Self {
+        self.server = Some(name.into());
+        self
+    }
+
+    /// With [`Options::max_connections`] set to `count`.
+    #[must_use]
+    pub fn with_max_connections(mut self, count: usize) -> Self {
+        self.max_connections = count;
+        self
+    }
+}
+
 impl Default for Options {
     /// No key, no idle exit, bodies of up to 64 MiB, no stop endpoint, no `Server` header, 64 connections at once.
     fn default() -> Self {
@@ -91,6 +136,7 @@ impl Default for Options {
 
 /// Why [`Server::serve`] returned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Stopped {
     /// [`Server::stopper`] was set.
     Asked,

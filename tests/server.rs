@@ -44,12 +44,10 @@ impl Backend for Echo {
         if last == "panic" {
             panic!("the stand-in panics, as asked");
         }
-        let mut reply = Reply {
-            reasoning: "Hm.".into(),
-            usage: Usage::new(7, 3, 0),
-            timings: json!({"predicted_n": 2}),
-            ..Reply::default()
-        };
+        let mut reply = Reply::default();
+        reply.reasoning = "Hm.".into();
+        reply.usage = Usage::new(7, 3, 0);
+        reply.timings = json!({"predicted_n": 2});
         let mut alive = event(Piece::Reasoning("Hm."));
         if last == "call" {
             // A tool call, in three pieces: its opening, then its arguments in two.
@@ -91,12 +89,12 @@ impl Backend for Echo {
         };
         let text = format!("{prompt}!");
         event(&text);
-        Ok(Completed {
-            text,
-            finish_reason: Some(FinishReason::Length),
-            usage: Usage::new(1, 0, 1),
-            timings: Value::Null,
-        })
+        let mut completed = Completed::default();
+        completed.text = text;
+        completed.finish_reason = Some(FinishReason::Length);
+        completed.usage = Usage::new(1, 0, 1);
+        completed.timings = Value::Null;
+        Ok(completed)
     }
 
     fn embed(&self, request: &EmbeddingRequest) -> std::result::Result<EmbeddingResponse, Failure> {
@@ -272,7 +270,7 @@ fn errors_come_with_their_status_or_inside_the_stream() {
 
 #[test]
 fn a_key_is_asked_for_when_set() {
-    let options = Options { api_key: Some("secret".to_string()), ..Options::default() };
+    let options = Options::default().with_api_key("secret");
     let (base, stop, thread) = serve(Arc::new(Echo::default()), options);
     let base = format!("{base}/v1");
     assert!(matches!(Client::new(&base).models(), Err(Error::Api { status: 401, .. })));
@@ -295,8 +293,7 @@ fn a_key_is_asked_for_when_set() {
     thread.join().unwrap();
 
     // An empty key matches nothing, not even an empty one.
-    let (base, stop, thread) =
-        serve(Arc::new(Echo::default()), Options { api_key: Some(String::new()), ..Options::default() });
+    let (base, stop, thread) = serve(Arc::new(Echo::default()), Options::default().with_api_key(""));
     let empty = exchange(&base, &chat_http("hi", "Authorization: Bearer \r\n"));
     assert!(empty.starts_with("HTTP/1.1 401 "), "{empty}");
     assert!(matches!(Client::new(&base).api_key("").chat(&ask("hi")), Err(Error::Api { status: 401, .. })));
@@ -353,7 +350,7 @@ fn web_pages_of_other_sites_are_refused() {
 /// Beyond the connections the server takes at once, one more is answered 503; once one ends, the next is taken.
 #[test]
 fn too_many_connections_are_turned_away() {
-    let (base, stop, thread) = serve(Arc::new(Echo::default()), Options { max_connections: 1, ..Options::default() });
+    let (base, stop, thread) = serve(Arc::new(Echo::default()), Options::default().with_max_connections(1));
     let waiting = std::net::TcpStream::connect(base.trim_start_matches("http://")).unwrap();
     std::thread::sleep(Duration::from_millis(200));
     match Client::new(&base).models() {
@@ -418,7 +415,7 @@ fn the_server_names_itself_where_told() {
         stream.read_to_string(&mut answer).unwrap();
         answer.split("\r\n\r\n").next().unwrap().to_string()
     };
-    let named = Options { server: Some("tensrun/0.1.0 (goldnode)\r\nX: y".to_string()), ..Options::default() };
+    let named = Options::default().with_server("tensrun/0.1.0 (goldnode)\r\nX: y");
     let (base, stop, thread) = serve(Arc::new(Echo::default()), named);
     let whole = head(&base, "GET /health HTTP/1.1\r\n\r\n");
     assert!(whole.contains("\r\nServer: tensrun/0.1.0 (goldnode)X: y\r\n"), "{whole}");
@@ -490,7 +487,7 @@ fn a_client_that_leaves_a_whole_answer_stops_its_generation() {
 fn a_unix_socket_serves_and_an_idle_server_stops() {
     let path = std::env::temp_dir().join(format!("tensserve-test-{}.sock", std::process::id()));
     let listener = Listener::unix(&path).unwrap();
-    let options = Options { idle_exit: Some(Duration::from_millis(300)), ..Options::default() };
+    let options = Options::default().with_idle_exit(Duration::from_millis(300));
     let server = Server::new(Arc::new(Echo::default()), options);
     let thread = std::thread::spawn(move || server.serve(listener).unwrap());
     let client = Client::unix(&path);
@@ -517,10 +514,7 @@ fn a_unix_socket_serves_and_an_idle_server_stops() {
 #[test]
 fn a_busy_server_is_not_idle() {
     let listener = Listener::tcp("127.0.0.1:0").unwrap();
-    let server = Server::new(
-        Arc::new(Echo::default()),
-        Options { idle_exit: Some(Duration::from_millis(150)), ..Options::default() },
-    );
+    let server = Server::new(Arc::new(Echo::default()), Options::default().with_idle_exit(Duration::from_millis(150)));
     let busy = server.busy();
     let thread = std::thread::spawn(move || server.serve(listener).unwrap());
     std::thread::sleep(Duration::from_millis(500));
@@ -534,7 +528,7 @@ fn a_busy_server_is_not_idle() {
 fn a_server_that_allows_it_is_stopped_by_a_request() {
     let path = std::env::temp_dir().join(format!("tensserve-stop-{}.sock", std::process::id()));
     let listener = Listener::unix(&path).unwrap();
-    let server = Server::new(Arc::new(Echo::default()), Options { allow_stop: true, ..Options::default() });
+    let server = Server::new(Arc::new(Echo::default()), Options::default().with_allow_stop(true));
     let thread = std::thread::spawn(move || server.serve(listener).unwrap());
     let answer: Value = Client::unix(&path).post("/tensrun/v1/stop", &json!({})).unwrap();
     assert_eq!(answer["status"], "stopping");
