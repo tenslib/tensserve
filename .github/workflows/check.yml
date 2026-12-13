@@ -1,0 +1,63 @@
+# The check for each push to main and each pull request: `make check` (formatting, the ASCII rule, clippy, the docs and the
+# tests, with and without the `cuda` feature, which builds without a GPU or the CUDA toolkit) on Linux and on macOS;
+# clippy and the tests on Windows.
+#
+# The compiler is the one rust-toolchain.toml names, installed by rustup, which the runners have.
+name: check
+on:
+  push:
+    # main alone: a release branch is checked by its pull request's run (a run for its push as well was a
+    # second check of the same commit).
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: the toolchain of rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustc --version
+      - name: make check
+        run: make check
+  windows:
+    # Windows, which make check's shell rules do not run on: clippy and the tests, with and without the `cuda`
+    # feature, as make check runs them on Linux and macOS.
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: the toolchain of rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustc --version
+      - name: clippy
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - name: tests
+        run: |
+          cargo test --workspace --no-fail-fast
+          cargo test --workspace --all-features --no-fail-fast
+  rust-version:
+    # The oldest compiler Cargo.toml's rust-version promises: the tests must pass on it too.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: the rust-version of Cargo.toml
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          rustup toolchain install "$version" --profile minimal
+          cargo "+$version" test

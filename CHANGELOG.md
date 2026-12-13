@@ -1,9 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.1.0
 
-The server before its first public release: the OpenAI-compatible API (chat completions and plain completions, whole
+
+
+The first public release: the OpenAI-compatible API (chat completions and plain completions, whole
 or streamed; embeddings; reranking; the model list) over a tenslib session, with tool calls, replies held to a JSON
 schema or a grammar, pictures for the models that take them, and the extensions local model servers accept. Over TCP
 or a Unix socket, with an optional API key; a thread per connection and no async runtime. A program serves several
 models with a backend of its own.
+
+The API is kept small so that it can grow without breaking programs:
+- public are the server and its options, the backends (`Engine`, `EmbeddingEngine`, the `Backend` trait) with what
+  a backend returns, and the listener;
+- the HTTP side is internal;
+- `Options`, `Reply`, `Completed`, `Failure`, `Piece` and `Stopped` are `#[non_exhaustive]`: build them from
+  `default()`, their constructors or the `Options::with_*` methods, and match the enums with a `_` arm;
+- tensapi, whose types the API uses, is re-exported as `tensserve::tensapi`.
