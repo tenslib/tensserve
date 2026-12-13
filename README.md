@@ -5,6 +5,10 @@ speak from a model run by [tenslib](https://github.com/tenslib/tenslib), so that
 (OpenAI's own libraries, chat front ends, editors, scripts with `curl`) can use a model on this machine. It is the
 server behind `tensrun serve`, and another program can embed it the same way.
 
+To run a server without writing any code, use [tensrun](https://github.com/goldnode/tensrun): `pip install tensrun`
+(or `npm install -g tensrun`, or `cargo install tensrun`), then `tensrun serve`. It is this library with a command
+line: it finds and downloads models, keeps several loaded, and serves them over the same API.
+
 Part of the tens libraries: [the map](https://github.com/tenslib/tenslib#the-tens-libraries) (tenslib's README, "The
 tens libraries") shows how they fit together.
 
@@ -44,8 +48,8 @@ refused with a message saying so, rather than answered as if it had not asked.
 
 ```toml
 [dependencies]
-tensserve = { git = "https://github.com/goldnode/tensserve", features = ["cuda"] }
-tenslib = { git = "https://github.com/tenslib/tenslib", features = ["cuda"] }
+tensserve = { version = "0.1", features = ["cuda"] }
+tenslib = { version = "0.1", features = ["cuda"] }
 ```
 
 ```rust no_run

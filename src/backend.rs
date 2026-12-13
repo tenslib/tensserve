@@ -19,6 +19,7 @@ use tensapi::rerank::{RerankAnswer, RerankRequest};
 
 /// A piece of a chat reply, as it is generated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Piece<'a> {
     /// More of the reasoning.
     Reasoning(&'a str),
@@ -37,6 +38,7 @@ pub enum Piece<'a> {
 
 /// A request that cannot be answered: the HTTP status and the error object.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Failure {
     /// The status to answer with.
     pub status: u16,
@@ -75,6 +77,7 @@ impl Failure {
 
 /// A chat request's whole answer.
 #[derive(Debug, Clone, PartialEq, Default)]
+#[non_exhaustive]
 pub struct Reply {
     /// The reasoning, apart from the answer; empty when the model gave none.
     pub reasoning: String,
@@ -93,6 +96,7 @@ pub struct Reply {
 
 /// A plain completion's whole answer.
 #[derive(Debug, Clone, PartialEq, Default)]
+#[non_exhaustive]
 pub struct Completed {
     /// The text generated.
     pub text: String,

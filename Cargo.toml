@@ -1,12 +1,12 @@
 [package]
 name = "tensserve"
-version = "0.1.0-dev"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 description = "An OpenAI-compatible model server as a library: a small HTTP server over a tenslib session."
 license = "MIT OR Apache-2.0"
 authors = ["Nick Reynolds (goldnode)"]
-repository = "https://github.com/goldnode/tensserve"
+repository = "https://github.com/tenslib/tensserve"
 keywords = ["llm", "openai", "server", "inference", "gguf"]
 categories = ["web-programming::http-server", "science"]
 readme = "README.md"
@@ -18,9 +18,9 @@ cuda = ["tenslib/cuda"]
 
 [dependencies]
 # The API's types and its event stream (no client: a server needs none).
-tensapi = { version = "0.7.2", default-features = false }
+tensapi = { version = "0.7.3", default-features = false }
 # The model the engine serves: sessions, chat templates, a reply's form and parts, grammars, embeddings, pictures.
-tenslib = { version = "0.1.0-dev" }
+tenslib = { version = "0.1.0" }
 # Request and response bodies are JSON.
 serde = { version = "1", features = ["derive"] }
 # preserve_order: an object keeps its keys in the order they were written. A JSON schema's properties are turned
@@ -31,7 +31,7 @@ log = "0.4"
 
 [dev-dependencies]
 # The tests talk to the server as a client would.
-tensapi = { version = "0.7.2" }
+tensapi = { version = "0.7.3" }
 
 [lints.rust]
 missing_docs = "deny"

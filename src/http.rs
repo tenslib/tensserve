@@ -5,7 +5,7 @@
 //! in chunks and flushed piece by piece, so that each event reaches the client as it is made.
 //!
 //! ```text
-//!   Listener::tcp / ::unix --accept--> Connection --read_request--> Request
+//!   Listener::tcp / ::unix --accept--> Connection --read_head, read_body--> Request
 //!                                          |
 //!                                          +-- respond(status, type, body)                      a whole answer
 //!                                          +-- begin_stream(type), send(piece)..., end_stream   a streamed one
@@ -28,6 +28,8 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+// Paths name Unix sockets alone.
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -40,9 +42,12 @@ const REQUEST_TIME: Duration = Duration::from_secs(60);
 /// How long a write to a client may wait for the client to take it: a client that stops reading is taken as gone.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// Where a server listens.
+/// Where a server listens: a TCP address ([`Listener::tcp`]) or, on Unix, a socket file ([`Listener::unix`]).
 #[derive(Debug)]
-pub enum Listener {
+pub struct Listener(Inner);
+
+#[derive(Debug)]
+enum Inner {
     /// A TCP address.
     Tcp(TcpListener),
     /// A Unix socket, at this path.
@@ -57,7 +62,7 @@ impl Listener {
     ///
     /// The address cannot be bound.
     pub fn tcp(address: &str) -> std::io::Result<Listener> {
-        Ok(Listener::Tcp(TcpListener::bind(address)?))
+        Ok(Listener(Inner::Tcp(TcpListener::bind(address)?)))
     }
 
     /// Listens on a Unix socket at `path`, which only this user may connect to (mode 0600). A socket left there
@@ -83,18 +88,18 @@ impl Listener {
         }
         let listener = std::os::unix::net::UnixListener::bind(path)?;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-        Ok(Listener::Unix(listener, path.to_path_buf()))
+        Ok(Listener(Inner::Unix(listener, path.to_path_buf())))
     }
 
     /// Where it listens, as a client's base address: `http://127.0.0.1:8080` or `unix:/path/to/socket`.
     pub fn address(&self) -> String {
-        match self {
-            Listener::Tcp(listener) => match listener.local_addr() {
+        match &self.0 {
+            Inner::Tcp(listener) => match listener.local_addr() {
                 Ok(address) => format!("http://{address}"),
                 Err(_) => "http://?".to_string(),
             },
             #[cfg(unix)]
-            Listener::Unix(_, path) => format!("unix:{}", path.display()),
+            Inner::Unix(_, path) => format!("unix:{}", path.display()),
         }
     }
 
@@ -104,11 +109,11 @@ impl Listener {
     /// # Errors
     ///
     /// The system's.
-    pub fn set_nonblocking(&self, nonblocking: bool) -> std::io::Result<()> {
-        match self {
-            Listener::Tcp(listener) => listener.set_nonblocking(nonblocking),
+    pub(crate) fn set_nonblocking(&self, nonblocking: bool) -> std::io::Result<()> {
+        match &self.0 {
+            Inner::Tcp(listener) => listener.set_nonblocking(nonblocking),
             #[cfg(unix)]
-            Listener::Unix(listener, _) => listener.set_nonblocking(nonblocking),
+            Inner::Unix(listener, _) => listener.set_nonblocking(nonblocking),
         }
     }
 
@@ -117,15 +122,15 @@ impl Listener {
     /// # Errors
     ///
     /// The system's; `WouldBlock` when none is waiting and the listener does not block.
-    pub fn accept(&self) -> std::io::Result<Connection> {
-        match self {
-            Listener::Tcp(listener) => {
+    pub(crate) fn accept(&self) -> std::io::Result<Connection> {
+        match &self.0 {
+            Inner::Tcp(listener) => {
                 let (stream, _) = listener.accept()?;
                 // The listener's non-blocking mode is not the connection's.
                 stream.set_nonblocking(false)?;
-                stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
+                gone_is_fine(stream.set_write_timeout(Some(WRITE_TIMEOUT)))?;
                 // Each event is sent as it is made, not held for a fuller packet.
-                stream.set_nodelay(true)?;
+                gone_is_fine(stream.set_nodelay(true))?;
                 // Whether the listener's own address is a loopback one (not the address this client reached: a server
                 // listening on every address is reached through 127.0.0.1 too, and is not checked).
                 let loopback = listener.local_addr().is_ok_and(|address| address.ip().to_canonical().is_loopback());
@@ -134,13 +139,23 @@ impl Listener {
                 Ok(connection)
             }
             #[cfg(unix)]
-            Listener::Unix(listener, _) => {
+            Inner::Unix(listener, _) => {
                 let (stream, _) = listener.accept()?;
                 stream.set_nonblocking(false)?;
-                stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
+                gone_is_fine(stream.set_write_timeout(Some(WRITE_TIMEOUT)))?;
                 Ok(Connection::new(Box::new(stream)))
             }
         }
+    }
+}
+
+/// A socket option set on a connection whose client has already left: macOS (and the other BSDs) refuse it with
+/// EINVAL, where Linux sets it. The connection is given all the same, and is seen to be closed at its first read, as
+/// on Linux: an error here would make `accept` fail for a client that merely left at once.
+fn gone_is_fine(set: std::io::Result<()>) -> std::io::Result<()> {
+    match set {
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => Ok(()),
+        other => other,
     }
 }
 
@@ -148,7 +163,7 @@ impl Listener {
 impl Drop for Listener {
     /// A Unix socket's file is removed with its listener.
     fn drop(&mut self) {
-        if let Listener::Unix(_, path) = self {
+        if let Inner::Unix(_, path) = &self.0 {
             let _ = std::fs::remove_file(path);
         }
     }
@@ -347,7 +362,8 @@ impl Connection {
     ///
     /// [`Refused`]: the client left, or sent something else than a request this server reads, or did not send it
     /// within a minute.
-    pub fn read_request(&mut self, max_body: usize) -> Result<Request, Refused> {
+    #[cfg(test)]
+    pub(crate) fn read_request(&mut self, max_body: usize) -> Result<Request, Refused> {
         let mut request = self.read_head()?;
         self.read_body(&mut request, max_body)?;
         Ok(request)
@@ -598,7 +614,12 @@ mod tests {
     /// A connection to a listener of this machine, as the server's side and the client's.
     fn pair() -> (Connection, TcpStream) {
         let listener = Listener::tcp("127.0.0.1:0").unwrap();
-        let Listener::Tcp(tcp) = &listener else { unreachable!() };
+        // A match, not `let ... else`: where there are no Unix sockets (Windows) TCP is the only kind.
+        let tcp = match &listener.0 {
+            Inner::Tcp(tcp) => tcp,
+            #[cfg(unix)]
+            Inner::Unix(..) => unreachable!(),
+        };
         let client = TcpStream::connect(tcp.local_addr().unwrap()).unwrap();
         (listener.accept().unwrap(), client)
     }

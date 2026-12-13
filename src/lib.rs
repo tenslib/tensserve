@@ -35,8 +35,8 @@
 //! - **One model, one request at a time, for an [`Engine`].** Requests wait their turn; each is its own
 //!   conversation, and the next turn of the same conversation reuses the cache of the one before. A program serves
 //!   several models with a [`Backend`] of its own that routes each request to an engine by its `model`.
-//! - **No async runtime:** a thread per connection, blocking I/O, an HTTP side written for this purpose
-//!   ([`http`]): a model server answers few, long requests.
+//! - **No async runtime:** a thread per connection, blocking I/O, an HTTP side written for this purpose: a model
+//!   server answers few, long requests.
 //! - **Safe by default:** it listens where the program says and nowhere else; the examples and `tensrun serve`
 //!   use this machine's own address or a Unix socket. On a loopback address it refuses (403) a request whose
 //!   `Host` or `Origin` header names another site, so a web page of another site cannot call it, nor reach it
@@ -62,18 +62,22 @@
 //! | [`backend`] | what answers the requests: the [`Backend`] trait |
 //! | [`engine`] | the backend over a tenslib session |
 //! | [`embedder`] | embeddings and reranking, and the backend of a model that makes embeddings only |
-//! | [`http`] | HTTP/1.1 as far as a model server needs it, over TCP and Unix sockets |
 //!
-//! The API's types are tensapi's. The comments in this crate follow `COMMENTING.md` at the repository root.
+//! The API's types are tensapi's, re-exported as [`tensapi`] so that a program names the same version. The structs
+//! and enums a program builds or matches ([`Options`], [`Reply`], [`Completed`], [`Failure`], [`Piece`], [`Stopped`])
+//! are `#[non_exhaustive]`, so that later versions can add fields and cases: build them from `default()` or their
+//! constructors, and match them with a `_` arm. The comments in this crate follow `COMMENTING.md` at the repository
+//! root.
 
 pub mod backend;
 pub mod embedder;
 pub mod engine;
-pub mod http;
+mod http;
 pub mod server;
 
-pub use backend::{Backend, Failure};
+pub use backend::{Backend, Completed, Failure, Piece, Reply};
 pub use embedder::EmbeddingEngine;
 pub use engine::Engine;
 pub use http::Listener;
 pub use server::{Busy, Options, Server, Stopped};
+pub use tensapi;
