@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1
+
+- Whole JSON answers are `application/json; charset=utf-8`: without the character set, PowerShell 5's web commands
+  (built into Windows) read accented letters wrongly.
+- Built on tenslib 0.1.1 (was 0.1.0), whose messages that need nothing done are notes, apart from its warnings.
+
 ## 0.1.0
 
 

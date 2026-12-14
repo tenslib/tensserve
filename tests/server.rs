@@ -268,6 +268,17 @@ fn errors_come_with_their_status_or_inside_the_stream() {
     thread.join().unwrap();
 }
 
+/// A whole answer names its character set: some clients (PowerShell 5's, on Windows) read one that does not as
+/// another than UTF-8.
+#[test]
+fn a_whole_answer_says_it_is_utf8() {
+    let (base, stop, thread) = serve(Arc::new(Echo::default()), Options::default());
+    let answer = exchange(&base, &chat_http("caf\u{e9}", ""));
+    assert!(answer.contains("\r\nContent-Type: application/json; charset=utf-8\r\n"), "{answer}");
+    stop.store(true, Ordering::Relaxed);
+    thread.join().unwrap();
+}
+
 #[test]
 fn a_key_is_asked_for_when_set() {
     let options = Options::default().with_api_key("secret");

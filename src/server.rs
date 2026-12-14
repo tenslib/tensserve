@@ -52,6 +52,11 @@ use tensapi::sse;
 use crate::backend::{Backend, Failure, Piece};
 use crate::http::{Connection, Listener, Refused, Request};
 
+/// The type of every whole JSON answer. JSON is UTF-8 (RFC 8259), but some clients read an answer whose type names
+/// no character set as another: PowerShell 5's Invoke-WebRequest and Invoke-RestMethod, which Windows has built in,
+/// showed "fran\u{e7}ais" as "franAais" (2026-12-14). Streams are UTF-8 by their own definition (`text/event-stream`).
+const JSON: &str = "application/json; charset=utf-8";
+
 /// A server's settings.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -244,7 +249,7 @@ impl Server {
                             shared.options.max_connections
                         ));
                         connection.server = shared.server_name();
-                        connection.turn_away(failure.status, "application/json", &error_body(&failure.error));
+                        connection.turn_away(failure.status, JSON, &error_body(&failure.error));
                         continue;
                     }
                     shared.in_flight.fetch_add(1, Ordering::Relaxed);
@@ -363,7 +368,7 @@ impl Shared {
         connection.server = self.server_name();
         let refused = |connection: &mut Connection, status: u16, message: String| {
             let failure = Failure::new(status, kinds::INVALID_REQUEST, message);
-            let _ = connection.respond(status, "application/json", &error_body(&failure.error));
+            let _ = connection.respond(status, JSON, &error_body(&failure.error));
         };
         let mut request = match connection.read_head() {
             Ok(request) => request,
@@ -377,7 +382,7 @@ impl Shared {
         if let Err(failure) = self.admit(&request, connection.loopback) {
             // A 401 says how to authenticate (RFC 9110 section 11.6.1).
             let headers = if failure.status == 401 { "WWW-Authenticate: Bearer\r\n" } else { "" };
-            let _ = connection.respond_with(failure.status, "application/json", headers, &error_body(&failure.error));
+            let _ = connection.respond_with(failure.status, JSON, headers, &error_body(&failure.error));
             self.answered.fetch_add(1, Ordering::Relaxed);
             log::info!("{} {} -> {}", request.method, request.path, failure.status);
             return false;
@@ -409,7 +414,7 @@ impl Shared {
             let _ = connection.send(&sse::event(&ErrorBody { error: (*failure.error).clone() }).unwrap_or_default());
             let _ = connection.end_stream();
         } else if !connection.answered() {
-            let _ = connection.respond(failure.status, "application/json", &error_body(&failure.error));
+            let _ = connection.respond(failure.status, JSON, &error_body(&failure.error));
         }
     }
 
@@ -456,7 +461,7 @@ impl Shared {
         let json = |value: &Value| serde_json::to_vec(value).unwrap_or_default();
         let whole = |connection: &mut Connection, body: Vec<u8>| {
             // A client that left gets no answer; the request was still answered as far as the server goes.
-            let _ = connection.respond(200, "application/json", &body);
+            let _ = connection.respond(200, JSON, &body);
             Ok(200)
         };
         match path {
@@ -558,7 +563,7 @@ impl Shared {
             if !reply.timings.is_null() {
                 answer.other.insert("timings".to_string(), reply.timings);
             }
-            let _ = connection.respond(200, "application/json", &serde_json::to_vec(&answer).unwrap_or_default());
+            let _ = connection.respond(200, JSON, &serde_json::to_vec(&answer).unwrap_or_default());
             return Ok(200);
         }
         // Streamed: begun at the first piece, so that a request refused before it still gets its error status.
@@ -617,7 +622,7 @@ impl Shared {
         if let RerankAnswer::Jina(jina) = &mut answer {
             jina.model = self.model_name(&request.model);
         }
-        let _ = connection.respond(200, "application/json", &serde_json::to_vec(&answer).unwrap_or_default());
+        let _ = connection.respond(200, JSON, &serde_json::to_vec(&answer).unwrap_or_default());
         Ok(200)
     }
 
@@ -627,7 +632,7 @@ impl Shared {
         let mut answer = self.backend.embed(&request)?;
         // The answer repeats the request's model, else names the server's.
         answer.model = self.model_name(&request.model);
-        let _ = connection.respond(200, "application/json", &serde_json::to_vec(&answer).unwrap_or_default());
+        let _ = connection.respond(200, JSON, &serde_json::to_vec(&answer).unwrap_or_default());
         Ok(200)
     }
 
@@ -655,7 +660,7 @@ impl Shared {
             if !done.timings.is_null() {
                 answer.other.insert("timings".to_string(), done.timings);
             }
-            let _ = connection.respond(200, "application/json", &serde_json::to_vec(&answer).unwrap_or_default());
+            let _ = connection.respond(200, JSON, &serde_json::to_vec(&answer).unwrap_or_default());
             return Ok(200);
         }
         let event = |text: &str, finish: Option<FinishReason>| {
