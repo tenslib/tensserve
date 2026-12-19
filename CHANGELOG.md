@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- Built on tenslib 0.2.0 (was 0.1.1): models on a Mac's Apple silicon GPU in a build with tenslib's `metal` feature,
+  and Gemma 3 and Gemma 4 in less GPU memory. No change to this crate's API.
+
 ## 0.1.1
 
 - Whole JSON answers are `application/json; charset=utf-8`: without the character set, PowerShell 5's web commands
