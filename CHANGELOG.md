@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+
+- Built on tenslib 0.2.1 (was 0.2.0): a mixture of experts larger than the GPU no longer runs out of GPU memory on a
+  long prompt. No change to this crate's API.
+
 ## 0.1.2
 
 - Built on tenslib 0.2.0 (was 0.1.1): models on a Mac's Apple silicon GPU in a build with tenslib's `metal` feature,
