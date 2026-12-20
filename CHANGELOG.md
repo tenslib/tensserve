@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- Built on tenslib 0.4.0 (was 0.3.0): breaking, since `Engine::new` takes tenslib's `Session`. What it brings: on an
+  NVIDIA GPU, a mixture of experts larger than the card keeps the experts a reply is using on the GPU, and generates
+  23% to 2.6 times faster on the files measured (tenslib's `SessionOptions::expert_store`; in the fast mode a reply
+  can then depend on which experts the GPU held); qwen4exp and inkling2_loop reply on the GPU again with default
+  settings. Nothing else in tensserve changed.
+- The README's lines for Cargo.toml name the current versions (they named 0.1).
+
 ## 0.2.0
 
 - Built on tenslib 0.3.0 (was 0.2.1): breaking, since `Engine::new` takes tenslib's `Session`. What it brings: faster

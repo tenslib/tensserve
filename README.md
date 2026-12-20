@@ -48,8 +48,8 @@ refused with a message saying so, rather than answered as if it had not asked.
 
 ```toml
 [dependencies]
-tensserve = { version = "0.1", features = ["cuda"] }
-tenslib = { version = "0.1", features = ["cuda"] }
+tensserve = { version = "0.3", features = ["cuda"] }
+tenslib = { version = "0.4", features = ["cuda"] }
 ```
 
 ```rust no_run
