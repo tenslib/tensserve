@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Built on tenslib 0.3.0 (was 0.2.1): breaking, since `Engine::new` takes tenslib's `Session`. What it brings: faster
+  prompts for Q4_1 and Q5_1 weights in the fast mode, Gemma 4's experts in CPU memory copied to the GPU for long
+  prompts, Gemma 4 12B from its Hugging Face directory and DFlash2 draft models. Nothing else in tensserve changed.
+
 ## 0.1.3
 
 - Built on tenslib 0.2.1 (was 0.2.0): a mixture of experts larger than the GPU no longer runs out of GPU memory on a
