@@ -20,7 +20,7 @@ cuda = ["tenslib/cuda"]
 # The API's types and its event stream (no client: a server needs none).
 tensapi = { version = "0.7.3", default-features = false }
 # The model the engine serves: sessions, chat templates, a reply's form and parts, grammars, embeddings, pictures.
-tenslib = { version = "0.4.0" }
+tenslib = { version = "0.4.2" }
 # Request and response bodies are JSON.
 serde = { version = "1", features = ["derive"] }
 # preserve_order: an object keeps its keys in the order they were written. A JSON schema's properties are turned

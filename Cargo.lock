@@ -707,9 +707,9 @@ dependencies = [
 
 [[package]]
 name = "tenslib"
-version = "0.4.0"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa0dfd95cbfff71ed8fe67cf1eeb6f47d5bf99dd91bb06bd335064337ce6c6fd"
+checksum = "93e28eab3d830b86e195c9aea7705a8f71593ae38a4eaaed43591d8bfb964ff8"
 dependencies = [
  "fancy-regex",
  "half",
