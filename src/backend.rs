@@ -131,6 +131,41 @@ pub trait Backend: Send + Sync {
     /// As [`Backend::chat`].
     fn complete(&self, request: &CompletionRequest, event: &mut dyn FnMut(&str) -> bool) -> Result<Completed, Failure>;
 
+    /// [`Backend::chat`], where the server can also say, before the first piece, whether the answer is still wanted:
+    /// `wanted` is false once the client has gone or the server is stopping. A long prompt can take many seconds to read
+    /// with no piece to give, so a backend that can stop meanwhile asks it now and then (it costs a few system calls),
+    /// from any thread, and returns what it has with no finish reason. After the first piece `wanted` no longer looks at
+    /// the client: what `event` returns says it.
+    ///
+    /// A backend that does not override this answers as [`Backend::chat`]; one that passes requests on to another
+    /// passes this on too.
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::chat`].
+    fn chat_while(
+        &self,
+        request: &ChatRequest,
+        _wanted: &(dyn Fn() -> bool + Sync),
+        event: &mut dyn FnMut(Piece) -> bool,
+    ) -> Result<Reply, Failure> {
+        self.chat(request, event)
+    }
+
+    /// [`Backend::complete`], with `wanted` as for [`Backend::chat_while`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::chat`].
+    fn complete_while(
+        &self,
+        request: &CompletionRequest,
+        _wanted: &(dyn Fn() -> bool + Sync),
+        event: &mut dyn FnMut(&str) -> bool,
+    ) -> Result<Completed, Failure> {
+        self.complete(request, event)
+    }
+
     /// Answers an embeddings request: one vector for each input.
     ///
     /// A backend that does not override this answers as a server not started to make embeddings: 501, a

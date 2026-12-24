@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0
+
+- **A long prompt is no longer read to the end for a client that has gone**, nor when the server is told to stop: the next
+  request waits for it no longer (after a prompt of 27,208 tokens left behind, 0.3 s where it was 17.8 s).
+- `Backend::chat_while` and `Backend::complete_while`: `chat` and `complete` with a question a backend can ask while it has
+  nothing to give yet, whether the answer is still wanted. Both have defaults, so existing backends build and answer as
+  before; one that passes requests on to another should pass these on too.
+- Built on tenslib 0.5.0 (was 0.4): breaking, since `Engine::new` takes tenslib's `Session`. What it brings: long prompts
+  are read up to 3.6 times faster by some mixtures of experts too large for an NVIDIA GPU, with replies written up to 12% more slowly
+  (most often under 5%).
+
 ## 0.3.0
 
 - Built on tenslib 0.4.0 (was 0.3.0): breaking, since `Engine::new` takes tenslib's `Session`. What it brings: on an

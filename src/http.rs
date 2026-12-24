@@ -180,6 +180,26 @@ trait Stream: Read + Write + Send {
     /// Whether the client has closed its side (or the connection failed), looked at without waiting. Bytes the
     /// client sent after its request may be taken and dropped in the looking: one request is read per connection.
     fn peer_closed(&self) -> bool;
+    /// Another handle to the same connection, to look at it from another thread; `None` where the system gives none.
+    /// The looking changes a setting the two share: nothing may be written meanwhile ([`Waiting`]).
+    fn another(&self) -> Option<Box<dyn Stream>>;
+}
+
+/// A client that waits for the first piece of its answer, looked at from the thread that watches over the work
+/// (`Backend::chat_while`). The look sets the connection to not wait for a moment, which a write in another thread
+/// would meet: so the looking ends ([`Waiting::over`]) before the first piece is written.
+pub(crate) struct Waiting(std::sync::Mutex<Option<Box<dyn Stream>>>);
+
+impl Waiting {
+    /// Whether the client is still there, as far as can be seen: true once the waiting is over.
+    pub(crate) fn there(&self) -> bool {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_none_or(|stream| !stream.peer_closed())
+    }
+
+    /// Ends the looking; on return no look is under way.
+    pub(crate) fn over(&self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
 }
 
 /// Whether a look at the connection without waiting says it has ended: no bytes and no error is the end, a look
@@ -210,6 +230,9 @@ impl Stream for TcpStream {
         let _ = self.set_nonblocking(false);
         closed
     }
+    fn another(&self) -> Option<Box<dyn Stream>> {
+        self.try_clone().ok().map(|stream| Box::new(stream) as Box<dyn Stream>)
+    }
 }
 
 #[cfg(unix)]
@@ -231,6 +254,9 @@ impl Stream for std::os::unix::net::UnixStream {
         let closed = ended((&mut &*self).read(&mut [0u8; 64]));
         let _ = self.set_nonblocking(false);
         closed
+    }
+    fn another(&self) -> Option<Box<dyn Stream>> {
+        self.try_clone().ok().map(|stream| Box::new(stream) as Box<dyn Stream>)
     }
 }
 
@@ -459,6 +485,11 @@ impl Connection {
     /// request may be dropped in the looking.
     pub(crate) fn peer_closed(&self) -> bool {
         self.stream.get_ref().stream.peer_closed()
+    }
+
+    /// The client as one that waits for its answer's first piece.
+    pub(crate) fn waiting(&self) -> Waiting {
+        Waiting(std::sync::Mutex::new(self.stream.get_ref().stream.another()))
     }
 
     /// Whether any of an answer has been written: when not, an error can still be answered with its status.

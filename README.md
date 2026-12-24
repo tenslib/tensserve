@@ -15,8 +15,9 @@ It works on its own too.
 - **Embeddings and reranking,** with models made for them.
 - **Thinking kept apart from the answer,** in `reasoning_content`.
 - **Quick follow-ups:** the next turn of a conversation doesn't read the whole thing again.
-- **Stops when you leave:** if a program closes the connection, the model stops writing for it. That's straight away for a streamed
-  reply, and within 16 pieces for a whole one. A program that stops reading is given a minute.
+- **Stops when you leave:** if a program closes the connection, the model stops working for it, even if it's still reading a long
+  prompt. For a reply that's being written, that's straight away if it's streamed, and within 16 pieces if not. A program that stops
+  reading is given a minute.
 - **Small:** no async, just a thread for each connection.
 
 Each `Engine` has one model, and answers one request at a time. To serve several models, write a `Backend` that sends each request to
@@ -26,8 +27,8 @@ the right engine (`tensrun serve` does this). Log probabilities aren't supported
 
 ```toml
 [dependencies]
-tensserve = { version = "0.3", features = ["cuda"] }
-tenslib = { version = "0.4", features = ["cuda"] }
+tensserve = { version = "0.4", features = ["cuda"] }
+tenslib = { version = "0.5", features = ["cuda"] }
 ```
 
 ```rust no_run

@@ -636,12 +636,14 @@ pub(crate) fn failure(error: &tenslib::Error) -> Failure {
     }
 }
 
-impl Backend for Engine {
-    fn models(&self) -> Vec<Model> {
-        vec![self.model.clone()]
-    }
-
-    fn chat(&self, request: &ChatRequest, event: &mut dyn FnMut(Piece) -> bool) -> Result<Reply, Failure> {
+impl Engine {
+    /// [`Backend::chat_while`]'s answer, which `cancel` stops: while the prompt is read, or at the next piece.
+    fn answer_chat(
+        &self,
+        request: &ChatRequest,
+        cancel: &AtomicBool,
+        event: &mut dyn FnMut(Piece) -> bool,
+    ) -> Result<Reply, Failure> {
         refuse_unsupported(request)?;
         let (messages, pictures) = messages(request)?;
         if messages.as_array().is_none_or(Vec::is_empty) {
@@ -663,6 +665,10 @@ impl Backend for Engine {
         // reasoning_format none: the reply as the model wrote it, all of it content.
         let split = request.other.get("reasoning_format").and_then(Value::as_str) != Some("none");
         let mut session = self.session();
+        // Another request may have had the session for long.
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(Reply::default());
+        }
         if !pictures.is_empty() && !session.takes_pictures() {
             let why = "this model was started without its projector file (its vision tower), so it cannot take images";
             return Err(Failure::unsupported("messages", why.to_string()));
@@ -706,7 +712,6 @@ impl Backend for Engine {
         }
         let mut reply = Reply::default();
         let mut stream = ReplyStream::new(&prepared.format);
-        let cancel = AtomicBool::new(false);
         let mut wrong = None;
         // What the reply gained, given on and gathered.
         let mut give = |deltas: Vec<Delta>, reply: &mut Reply| {
@@ -748,7 +753,7 @@ impl Backend for Engine {
             }
         };
         let done = session
-            .generate(&generate, &cancel, |piece| match stream.feed(piece.as_bytes()) {
+            .generate(&generate, cancel, |piece| match stream.feed(piece.as_bytes()) {
                 Ok(deltas) => give(deltas, &mut reply),
                 Err(error) => {
                     wrong.get_or_insert(error);
@@ -772,7 +777,13 @@ impl Backend for Engine {
         Ok(reply)
     }
 
-    fn complete(&self, request: &CompletionRequest, event: &mut dyn FnMut(&str) -> bool) -> Result<Completed, Failure> {
+    /// [`Backend::complete_while`]'s answer, which `cancel` stops as in [`Engine::answer_chat`].
+    fn answer_completion(
+        &self,
+        request: &CompletionRequest,
+        cancel: &AtomicBool,
+        event: &mut dyn FnMut(&str) -> bool,
+    ) -> Result<Completed, Failure> {
         refuse_unsupported_completion(request)?;
         let input = match &request.prompt {
             // A plain text gets what the model's tokenizer adds to one (its start token), as llama.cpp's server adds.
@@ -784,6 +795,10 @@ impl Backend for Engine {
         };
         let held = held(&request.other, false)?;
         let mut session = self.session();
+        // Another request may have had the session for long.
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(Completed::default());
+        }
         let mut generate = Request::new(input);
         generate.grammar = match &held {
             Held::Nothing => None,
@@ -797,9 +812,8 @@ impl Backend for Engine {
         generate.sampling = Some(sampler(session.sampling(), &request.sampling));
         generate.max_tokens = request.limit().map(|n| n as usize);
         generate.stop = request.stop.as_ref().map(|stop| stop.texts()).unwrap_or_default();
-        let cancel = AtomicBool::new(false);
         let done = session
-            .generate(&generate, &cancel, |piece| {
+            .generate(&generate, cancel, |piece| {
                 if !piece.is_empty() && !event(piece) {
                     cancel.store(true, Ordering::Relaxed);
                 }
@@ -807,6 +821,61 @@ impl Backend for Engine {
             .map_err(|e| failure(&e))?;
         let (usage, timings) = usage_and_timings(&done);
         Ok(Completed { finish_reason: finish_reason(done.finish), text: done.text, usage, timings })
+    }
+}
+
+/// How often [`watched`] asks whether the answer is still wanted.
+const LOOK_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Does `work` while a thread asks `wanted` every [`LOOK_EVERY`], and sets `cancel` once it is false.
+fn watched<R>(wanted: &(dyn Fn() -> bool + Sync), cancel: &AtomicBool, work: impl FnOnce() -> R) -> R {
+    // The work has ended when `ended` is dropped, however it ends: the thread's wait then returns at once.
+    let (ended, end) = std::sync::mpsc::channel::<()>();
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            while end.recv_timeout(LOOK_EVERY) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                if !wanted() {
+                    cancel.store(true, Ordering::Relaxed);
+                    return;
+                }
+            }
+        });
+        let _ended = ended;
+        work()
+    })
+}
+
+impl Backend for Engine {
+    fn models(&self) -> Vec<Model> {
+        vec![self.model.clone()]
+    }
+
+    fn chat(&self, request: &ChatRequest, event: &mut dyn FnMut(Piece) -> bool) -> Result<Reply, Failure> {
+        self.chat_while(request, &|| true, event)
+    }
+
+    fn chat_while(
+        &self,
+        request: &ChatRequest,
+        wanted: &(dyn Fn() -> bool + Sync),
+        event: &mut dyn FnMut(Piece) -> bool,
+    ) -> Result<Reply, Failure> {
+        let cancel = AtomicBool::new(false);
+        watched(wanted, &cancel, || self.answer_chat(request, &cancel, event))
+    }
+
+    fn complete(&self, request: &CompletionRequest, event: &mut dyn FnMut(&str) -> bool) -> Result<Completed, Failure> {
+        self.complete_while(request, &|| true, event)
+    }
+
+    fn complete_while(
+        &self,
+        request: &CompletionRequest,
+        wanted: &(dyn Fn() -> bool + Sync),
+        event: &mut dyn FnMut(&str) -> bool,
+    ) -> Result<Completed, Failure> {
+        let cancel = AtomicBool::new(false);
+        watched(wanted, &cancel, || self.answer_completion(request, &cancel, event))
     }
 
     fn embed(&self, request: &EmbeddingRequest) -> Result<EmbeddingResponse, Failure> {
@@ -884,6 +953,23 @@ fn describe(session: &mut Session, id: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The watching ends with the work, whether it returns or panics, and cancels it once the answer is not wanted.
+    #[test]
+    fn work_nobody_wants_is_cancelled() {
+        let cancel = AtomicBool::new(false);
+        assert_eq!(watched(&|| true, &cancel, || 7), 7);
+        assert!(!cancel.load(Ordering::Relaxed));
+        let start = std::time::Instant::now();
+        watched(&|| false, &cancel, || {
+            while !cancel.load(Ordering::Relaxed) && start.elapsed().as_secs() < 10 {
+                std::thread::yield_now();
+            }
+        });
+        assert!(cancel.load(Ordering::Relaxed) && start.elapsed().as_secs() < 5);
+        let panicked = std::panic::catch_unwind(|| watched(&|| true, &AtomicBool::new(false), || panic!("as asked")));
+        assert!(panicked.is_err());
+    }
 
     fn request(json: &str) -> ChatRequest {
         serde_json::from_str(json).unwrap()

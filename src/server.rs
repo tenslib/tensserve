@@ -541,9 +541,13 @@ impl Shared {
         let request: ChatRequest = serde_json::from_slice(&http.body)
             .map_err(|e| Failure::invalid(None, format!("the request is not a chat completion request: {e}")))?;
         let (id, created, model) = (new_id("chatcmpl"), now(), self.model_name(&request.model));
+        // Until the first piece: whether the answer is still wanted, asked from the backend's own thread.
+        let waiting = connection.waiting();
+        let wanted = || !self.stop.load(Ordering::Relaxed) && waiting.there();
         if !request.streamed() {
             let mut pieces = 0usize;
-            let reply = self.backend.chat(&request, &mut |_| {
+            let reply = self.backend.chat_while(&request, &wanted, &mut |_| {
+                waiting.over();
                 pieces += 1;
                 self.whole_alive(connection, pieces)
             })?;
@@ -582,7 +586,8 @@ impl Shared {
                 .is_ok()
         };
         let mut alive = true;
-        let reply = self.backend.chat(&request, &mut |piece| {
+        let reply = self.backend.chat_while(&request, &wanted, &mut |piece| {
+            waiting.over();
             if !connection.is_streaming() {
                 alive = begin(connection);
             }
@@ -640,9 +645,13 @@ impl Shared {
         let request: CompletionRequest = serde_json::from_slice(&http.body)
             .map_err(|e| Failure::invalid(None, format!("the request is not a completion request: {e}")))?;
         let (id, created, model) = (new_id("cmpl"), now(), self.model_name(&request.model));
+        // Until the first piece: whether the answer is still wanted, asked from the backend's own thread.
+        let waiting = connection.waiting();
+        let wanted = || !self.stop.load(Ordering::Relaxed) && waiting.there();
         if !request.streamed() {
             let mut pieces = 0usize;
-            let done = self.backend.complete(&request, &mut |_| {
+            let done = self.backend.complete_while(&request, &wanted, &mut |_| {
+                waiting.over();
                 pieces += 1;
                 self.whole_alive(connection, pieces)
             })?;
@@ -667,7 +676,8 @@ impl Shared {
             sse::event(&CompletionResponse::new(&id, &model, created, text, finish)).unwrap_or_default()
         };
         let mut alive = true;
-        let done = self.backend.complete(&request, &mut |text| {
+        let done = self.backend.complete_while(&request, &wanted, &mut |text| {
+            waiting.over();
             if !connection.is_streaming() {
                 alive = connection.begin_stream(sse::CONTENT_TYPE).is_ok();
             }

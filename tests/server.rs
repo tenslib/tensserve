@@ -678,3 +678,130 @@ fn a_backend_without_reranking_answers_501() {
     stop.store(true, Ordering::Relaxed);
     thread.join().unwrap();
 }
+
+/// A stand-in that "reads a long prompt": no piece until `reads` looks (10 ms apart) have been made, or until the answer
+/// is no longer wanted, which it notes with the looks it took.
+struct Reader {
+    reads: usize,
+    ended_after: Mutex<Option<(bool, usize)>>,
+}
+
+impl Reader {
+    fn read(&self, wanted: &(dyn Fn() -> bool + Sync)) -> bool {
+        let mut looks = 0;
+        while looks < self.reads && wanted() {
+            std::thread::sleep(Duration::from_millis(10));
+            looks += 1;
+        }
+        *self.ended_after.lock().unwrap() = Some((looks == self.reads, looks));
+        looks == self.reads
+    }
+}
+
+impl Backend for Reader {
+    fn models(&self) -> Vec<Model> {
+        vec![Model::new("reader", "test")]
+    }
+    fn chat(&self, _: &ChatRequest, _: &mut dyn FnMut(Piece) -> bool) -> std::result::Result<Reply, Failure> {
+        Err(Failure::server("the server asks with chat_while"))
+    }
+    fn complete(
+        &self,
+        _: &CompletionRequest,
+        _: &mut dyn FnMut(&str) -> bool,
+    ) -> std::result::Result<Completed, Failure> {
+        Err(Failure::server("the server asks with complete_while"))
+    }
+    fn chat_while(
+        &self,
+        _: &ChatRequest,
+        wanted: &(dyn Fn() -> bool + Sync),
+        event: &mut dyn FnMut(Piece) -> bool,
+    ) -> std::result::Result<Reply, Failure> {
+        let mut reply = Reply::default();
+        if self.read(wanted) {
+            for _ in 0..40 {
+                if !event(Piece::Answer("word ")) {
+                    return Ok(reply);
+                }
+                reply.content.push_str("word ");
+            }
+            reply.finish_reason = Some(FinishReason::Stop);
+        }
+        Ok(reply)
+    }
+    fn complete_while(
+        &self,
+        _: &CompletionRequest,
+        wanted: &(dyn Fn() -> bool + Sync),
+        event: &mut dyn FnMut(&str) -> bool,
+    ) -> std::result::Result<Completed, Failure> {
+        let mut done = Completed::default();
+        if self.read(wanted) && event("words") {
+            done.text = "words".into();
+            done.finish_reason = Some(FinishReason::Stop);
+        }
+        Ok(done)
+    }
+}
+
+/// A client that leaves while its prompt is read ends the reading; so does stopping the server. One that waits gets its
+/// whole answer, however often it was looked at.
+#[test]
+fn a_prompt_is_not_read_to_the_end_for_nobody() {
+    use std::io::{Read as _, Write as _};
+    for (path, body) in [
+        ("chat/completions", r#"{"model":"reader","messages":[{"role":"user","content":"x"}]}"#),
+        ("chat/completions", r#"{"model":"reader","messages":[{"role":"user","content":"x"}],"stream":true}"#),
+        ("completions", r#"{"model":"reader","prompt":"x"}"#),
+        ("completions", r#"{"model":"reader","prompt":"x","stream":true}"#),
+    ] {
+        let head =
+            format!("POST /v1/{path} HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        let start = |reads: usize| {
+            let backend = Arc::new(Reader { reads, ended_after: Mutex::new(None) });
+            let listener = Listener::tcp("127.0.0.1:0").unwrap();
+            let address = listener.address().trim_start_matches("http://").to_string();
+            let server = Server::new(Arc::clone(&backend) as Arc<dyn Backend>, Options::default());
+            let stop = server.stopper();
+            let thread = std::thread::spawn(move || server.serve(listener).unwrap());
+            let mut client = std::net::TcpStream::connect(address).unwrap();
+            client.write_all(head.as_bytes()).unwrap();
+            (backend, client, stop, thread)
+        };
+        let ended = |backend: &Reader| {
+            for _ in 0..500 {
+                if let Some(ended) = *backend.ended_after.lock().unwrap() {
+                    return ended;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("the prompt was not asked for, or is still being read");
+        };
+        // Left after a moment: 20 seconds of reading end.
+        let (backend, client, stop, thread) = start(2000);
+        std::thread::sleep(Duration::from_millis(100));
+        drop(client);
+        assert!(!ended(&backend).0, "{body}: read to the end for nobody");
+        stop.store(true, Ordering::Relaxed);
+        thread.join().unwrap();
+        // The server stops.
+        let (backend, client, stop, thread) = start(2000);
+        std::thread::sleep(Duration::from_millis(100));
+        stop.store(true, Ordering::Relaxed);
+        assert!(!ended(&backend).0, "{body}: read to the end by a server that stops");
+        thread.join().unwrap();
+        drop(client);
+        // Still there: read to the end, and answered whole.
+        let (backend, mut client, stop, thread) = start(50);
+        let mut answer = String::new();
+        client.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        client.read_to_string(&mut answer).unwrap();
+        assert_eq!(ended(&backend), (true, 50), "{body}");
+        assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+        assert_eq!(answer.matches("word").count(), if path == "completions" { 1 } else { 40 }, "{answer}");
+        assert_eq!(answer.contains("[DONE]"), body.contains("stream"), "{answer}");
+        stop.store(true, Ordering::Relaxed);
+        thread.join().unwrap();
+    }
+}
