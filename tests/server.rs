@@ -312,6 +312,37 @@ fn a_key_is_asked_for_when_set() {
     thread.join().unwrap();
 }
 
+/// The chat page: only where it is turned on, without the key (which its requests need), held to this server by its
+/// headers, and refused to other sites as everything is.
+#[test]
+fn the_chat_page_is_served_where_it_is_on() {
+    let get = |base: &str, path: &str, headers: &str| exchange(base, &format!("GET {path} HTTP/1.1\r\n{headers}\r\n"));
+    let (base, stop, thread) = serve(Arc::new(Echo::default()), Options::default());
+    assert!(get(&base, "/", "").starts_with("HTTP/1.1 404 "));
+    stop.store(true, Ordering::Relaxed);
+    thread.join().unwrap();
+
+    let options = Options::default().with_chat_page(true).with_api_key("secret");
+    let (base, stop, thread) = serve(Arc::new(Echo::default()), options);
+    for (path, kind, inside) in [
+        ("/", "text/html", "chat.js"),
+        ("/?a=1", "text/html", "chat.css"),
+        ("/chat.js", "text/javascript", "v1/chat/completions"),
+        ("/chat.css", "text/css", "body"),
+    ] {
+        let answer = get(&base, path, "");
+        assert!(answer.starts_with("HTTP/1.1 200 "), "{path}: {answer}");
+        assert!(answer.contains(&format!("\r\nContent-Type: {kind}; charset=utf-8\r\n")), "{path}");
+        assert!(answer.contains("\r\nContent-Security-Policy: default-src 'none'; script-src 'self';"), "{path}");
+        assert!(answer.contains(inside), "{path}");
+    }
+    assert!(get(&base, "/v1/models", "").starts_with("HTTP/1.1 401 "));
+    assert!(get(&base, "/v1/", "").starts_with("HTTP/1.1 401 "));
+    assert!(get(&base, "/", "Host: example.com\r\n").starts_with("HTTP/1.1 403 "));
+    stop.store(true, Ordering::Relaxed);
+    thread.join().unwrap();
+}
+
 /// On a loopback address, a request sent to another host or from a page of another site is refused before
 /// anything else; this machine's own names and pages are not. A Unix socket is not checked.
 #[test]

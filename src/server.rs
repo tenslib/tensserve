@@ -11,10 +11,11 @@
 //!   POST /v1/rerank                a score for each document against a query (also /rerank, /v1/reranking, /reranking)
 //!   GET  /tensrun/v1/info          what the backend says of itself, and the server (not part of OpenAI's API)
 //!   POST /tensrun/v1/stop          stops the server, where [`Options::allow_stop`] is set
+//!   GET  /                         a page to chat in a browser, where [`Options::chat_page`] is set (no API key needed)
 //! ```
 //!
 //! The `/v1` may be left out (`/chat/completions`), as other local servers allow. With [`Options::api_key`]
-//! set, every request but `/health` must carry it (`Authorization: Bearer <key>`).
+//! set, every request but `/health` and the chat page must carry it (`Authorization: Bearer <key>`).
 //!
 //! **Before a body is read** the request's head is looked at: a request without the key is refused then, and so
 //! is one that a web page may have sent, on a server listening on a loopback address (127.0.0.1, `::1`):
@@ -57,6 +58,20 @@ use crate::http::{Connection, Listener, Refused, Request};
 /// showed "fran\u{e7}ais" as "franAais" (2026-12-14). Streams are UTF-8 by their own definition (`text/event-stream`).
 const JSON: &str = "application/json; charset=utf-8";
 
+/// The files of the chat page ([`Options::chat_page`]): path, type and contents.
+const PAGE: [(&str, &str, &str); 3] = [
+    ("/", "text/html; charset=utf-8", include_str!("page/chat.html")),
+    ("/chat.js", "text/javascript; charset=utf-8", include_str!("page/chat.js")),
+    ("/chat.css", "text/css; charset=utf-8", include_str!("page/chat.css")),
+];
+
+/// What a browser lets the chat page do: run and style itself with this server's files alone, talk to this server alone,
+/// show the pictures the user adds, and be in no other page's frame. A browser asks for the files again each time, so
+/// that a newer server's page is not mixed with an older one's.
+const PAGE_HEADERS: &str = "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; \
+     connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n\
+     X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-cache\r\n";
+
 /// A server's settings.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -79,6 +94,11 @@ pub struct Options {
     pub server: Option<String>,
     /// The most connections handled at once; one more is answered 503 and closed.
     pub max_connections: usize,
+    /// Whether `GET /` answers with a page to chat with the model in a browser (`/chat.js` and `/chat.css` are its
+    /// parts). The page uses `/v1/models` and `/v1/chat/completions` as any program does, loads nothing from elsewhere,
+    /// and keeps the conversation in the browser's memory alone. It is sent without the API key, which it asks for and
+    /// sends with its requests. Off unless set.
+    pub chat_page: bool,
 }
 
 impl Options {
@@ -117,6 +137,13 @@ impl Options {
         self
     }
 
+    /// With [`Options::chat_page`] set to `on`.
+    #[must_use]
+    pub fn with_chat_page(mut self, on: bool) -> Self {
+        self.chat_page = on;
+        self
+    }
+
     /// With [`Options::max_connections`] set to `count`.
     #[must_use]
     pub fn with_max_connections(mut self, count: usize) -> Self {
@@ -126,7 +153,7 @@ impl Options {
 }
 
 impl Default for Options {
-    /// No key, no idle exit, bodies of up to 64 MiB, no stop endpoint, no `Server` header, 64 connections at once.
+    /// No key, no idle exit, bodies of up to 64 MiB, no stop endpoint, no `Server` header, 64 connections at once, no chat page.
     fn default() -> Self {
         Options {
             api_key: None,
@@ -135,6 +162,7 @@ impl Default for Options {
             allow_stop: false,
             server: None,
             max_connections: 64,
+            chat_page: false,
         }
     }
 }
@@ -443,7 +471,8 @@ impl Shared {
                 ));
             }
         }
-        if endpoint(&request.path) != "/health" && !self.authorized(request) {
+        let open = endpoint(&request.path) == "/health" || self.page(request).is_some();
+        if !open && !self.authorized(request) {
             return Err(Failure::new(
                 401,
                 kinds::AUTHENTICATION,
@@ -453,8 +482,18 @@ impl Shared {
         Ok(())
     }
 
+    /// The type and contents of the file of the chat page that `request` asks for, where the page is on.
+    fn page(&self, request: &Request) -> Option<(&'static str, &'static str)> {
+        let on = self.options.chat_page && request.method == "GET";
+        PAGE.iter().find(|(path, ..)| on && *path == request.path).map(|&(_, kind, text)| (kind, text))
+    }
+
     /// Answers `request`; the status answered, or the failure to answer with.
     fn route(&self, request: &Request, connection: &mut Connection) -> Result<u16, Failure> {
+        if let Some((kind, text)) = self.page(request) {
+            let _ = connection.respond_with(200, kind, PAGE_HEADERS, text.as_bytes());
+            return Ok(200);
+        }
         let path = endpoint(&request.path);
         let get = request.method == "GET";
         let post = request.method == "POST";

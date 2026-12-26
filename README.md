@@ -27,8 +27,8 @@ the right engine (`tensrun serve` does this). Log probabilities aren't supported
 
 ```toml
 [dependencies]
-tensserve = { version = "0.4", features = ["cuda"] }
-tenslib = { version = "0.5", features = ["cuda"] }
+tensserve = { version = "0.5", features = ["cuda"] }
+tenslib = { version = "0.6", features = ["cuda"] }
 ```
 
 ```rust no_run
@@ -66,6 +66,7 @@ These are in `Options`:
 | `max_body` | the largest request it takes |
 | `max_connections` | how many connections at once. One more gets a 503 |
 | `allow_stop` | lets `POST /tensrun/v1/stop` stop the server |
+| `chat_page` | serves a page to chat with the model in a browser, at `/`. It loads nothing from elsewhere, and keeps the chat in the open tab only |
 | `server` | the name to give in the `Server` header and in `/tensrun/v1/info`. No header is sent without it |
 
 `Server::stopper()` gives you a flag that stops it from another thread. If you want the HTTP part with something else behind it, write
@@ -90,6 +91,7 @@ matters.
 | `POST /v1/rerank` | reranking, in Jina's and TEI's forms: turn on with `reranking(true)` on either engine |
 | `GET /v1/models` | the list of models |
 | `GET /health` | is it up? |
+| `GET /` | the chat page, if you turned it on. It's sent without the key, and asks for it |
 | `GET /tensrun/v1/info` | the model, where it's running, and its memory. While it's writing a reply you get the last known figures, with `"busy": true` |
 
 Embeddings and reranking answer 501 if you haven't turned them on.
@@ -127,7 +129,7 @@ come back in `tool_calls`, and you send the result in a `tool` message.
 Send one as an `image_url` part with the picture inside it (`data:image/png;base64,...`), as PNG or JPEG. The server won't fetch a
 picture from an address, because it never opens anything a request points to.
 
-The model needs to have been loaded with its projector file (the `projector` option of `Session`). It works with Qwen 3.5, Qwen3-VL,
+The model needs to have been loaded with its projector file (the `projector` option of `Session`). It works with Qwen4-35B-A3B, NemoChonk Nano, Qwen 3.5, Qwen3-VL,
 Qwen2.5-VL and Gemma 4.
 
 ### JSON and other formats

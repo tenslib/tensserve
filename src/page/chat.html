@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Chat</title>
+<link rel="stylesheet" href="chat.css">
+<script src="chat.js" defer></script>
+</head>
+<body>
+<header>
+  <select id="model" aria-label="Model"></select>
+  <button id="new" type="button">New chat</button>
+  <button id="save" type="button" disabled>Save</button>
+  <button id="settings" type="button" aria-expanded="false" aria-controls="options">Settings</button>
+</header>
+<section id="options" hidden>
+  <label class="wide">Instructions for the model
+    <textarea id="system" rows="3" placeholder="For example: answer in Spanish"></textarea></label>
+  <label>Thinking
+    <select id="effort">
+      <option value="">as the model likes</option>
+      <option value="none">off</option>
+      <option value="low">a little</option>
+      <option value="high">a lot</option>
+    </select></label>
+  <label>Temperature
+    <input id="temperature" type="number" min="0" max="2" step="0.1" placeholder="the model's own"></label>
+  <label>Longest reply (tokens)
+    <input id="max" type="number" min="1" step="1" placeholder="no limit"></label>
+  <label id="keyrow">API key
+    <input id="key" type="password" autocomplete="off"></label>
+</section>
+<main id="chat" aria-live="polite">
+  <div id="empty">
+    <p>Ask it anything.</p>
+    <p class="note">The chat stays in this tab. It isn't saved, so it's gone when you close or reload the page, unless you press Save.</p>
+  </div>
+</main>
+<form id="form">
+  <div id="pictures"></div>
+  <div id="row">
+    <button id="attach" type="button" title="Add a picture" aria-label="Add a picture">+</button>
+    <input id="file" type="file" accept="image/png,image/jpeg" multiple hidden>
+    <textarea id="text" rows="1" placeholder="Write a message" aria-label="Message" autofocus></textarea>
+    <button id="send" type="submit">Send</button>
+  </div>
+  <div id="status" role="status"></div>
+</form>
+</body>
+</html>

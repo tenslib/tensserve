@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- **A page to chat with the model in a browser**, at the server's own address: `Options::chat_page` (off unless set). It
+  shows thinking folded away, takes pictures, and can stop a reply or try again. It loads nothing from elsewhere and keeps the
+  conversation in the open tab only.
+- Built on tenslib 0.6.0 (was 0.5.0): breaking, since the API carries its types.
+
 ## 0.4.0
 
 - **A long prompt is no longer read to the end for a client that has gone**, nor when the server is told to stop: the next
