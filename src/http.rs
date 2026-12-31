@@ -503,9 +503,19 @@ impl Connection {
     pub(crate) fn turn_away(&mut self, status: u16, content_type: &str, body: &[u8]) {
         let stream = self.stream.get_ref();
         let _ = stream.stream.limit_writes(Some(Duration::from_secs(1)));
-        if self.respond(status, content_type, body).is_ok() && self.stream.get_ref().stream.close_writes().is_ok() {
-            self.stream.get_mut().deadline = Some(Instant::now() + Duration::from_millis(200));
-            let _ = std::io::copy(&mut (&mut self.stream).take(MAX_HEAD as u64), &mut std::io::sink());
+        if self.respond(status, content_type, body).is_ok() {
+            self.let_go(Duration::from_millis(200), MAX_HEAD as u64);
+        }
+    }
+
+    /// Ends an answer given before the whole request was read (a refusal): the client is told that the answer is over,
+    /// and what it still sends is read and dropped, for as long as `within` and up to `most` bytes. A connection closed
+    /// with bytes unread is reset by the system, and a client that is still sending then sees a broken connection in
+    /// place of the answer (on Windows even one that has sent everything).
+    pub(crate) fn let_go(&mut self, within: Duration, most: u64) {
+        if self.stream.get_ref().stream.close_writes().is_ok() {
+            self.stream.get_mut().deadline = Some(Instant::now() + within);
+            let _ = std::io::copy(&mut (&mut self.stream).take(most), &mut std::io::sink());
         }
     }
 

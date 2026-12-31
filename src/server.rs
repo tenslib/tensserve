@@ -58,6 +58,10 @@ use crate::http::{Connection, Listener, Refused, Request};
 /// showed "fran\u{e7}ais" as "franAais" (2026-12-14). Streams are UTF-8 by their own definition (`text/event-stream`).
 const JSON: &str = "application/json; charset=utf-8";
 
+/// How long a client whose request was refused unread may go on sending it ([`Connection::let_go`]): long enough for a
+/// request of tens of megabytes on a local network, short enough not to hold a connection for nothing.
+const REFUSED_WITHIN: Duration = Duration::from_secs(1);
+
 /// The files of the chat page ([`Options::chat_page`]): path, type and contents.
 const PAGE: [(&str, &str, &str); 3] = [
     ("/", "text/html; charset=utf-8", include_str!("page/chat.html")),
@@ -397,6 +401,7 @@ impl Shared {
         let refused = |connection: &mut Connection, status: u16, message: String| {
             let failure = Failure::new(status, kinds::INVALID_REQUEST, message);
             let _ = connection.respond(status, JSON, &error_body(&failure.error));
+            connection.let_go(REFUSED_WITHIN, u64::MAX);
         };
         let mut request = match connection.read_head() {
             Ok(request) => request,
@@ -411,6 +416,7 @@ impl Shared {
             // A 401 says how to authenticate (RFC 9110 section 11.6.1).
             let headers = if failure.status == 401 { "WWW-Authenticate: Bearer\r\n" } else { "" };
             let _ = connection.respond_with(failure.status, JSON, headers, &error_body(&failure.error));
+            connection.let_go(REFUSED_WITHIN, u64::MAX);
             self.answered.fetch_add(1, Ordering::Relaxed);
             log::info!("{} {} -> {}", request.method, request.path, failure.status);
             return false;

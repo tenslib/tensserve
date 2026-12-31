@@ -312,6 +312,20 @@ fn a_key_is_asked_for_when_set() {
     thread.join().unwrap();
 }
 
+/// A client that sends its whole request before it reads gets the refusal it was given early, not a broken connection:
+/// more bytes than the system holds for a connection, refused for the key and for their count.
+#[test]
+fn a_refusal_reaches_a_client_that_is_still_sending() {
+    let keyed = Options::default().with_api_key("secret");
+    for (options, status) in [(keyed, "HTTP/1.1 401 "), (Options::default().with_max_body(1000), "HTTP/1.1 413 ")] {
+        let (base, stop, thread) = serve(Arc::new(Echo::default()), options);
+        let answer = exchange(&base, &chat_http(&"a".repeat(16 << 20), ""));
+        assert!(answer.starts_with(status), "{answer}");
+        stop.store(true, Ordering::Relaxed);
+        thread.join().unwrap();
+    }
+}
+
 /// The chat page: only where it is turned on, without the key (which its requests need), held to this server by its
 /// headers, and refused to other sites as everything is.
 #[test]

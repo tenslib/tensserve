@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1
+
+- **A refused request's answer always arrives.** A request with a wrong or missing API key, or one too large, is answered before its body is read, and the
+  connection was then closed with the body unread: a client still sending it, and on Windows often one that had finished, saw a broken connection in
+  place of the 401 or 413.
+
 ## 0.5.0
 
 - **A page to chat with the model in a browser**, at the server's own address: `Options::chat_page` (off unless set). It
